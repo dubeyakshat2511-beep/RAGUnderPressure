@@ -23,7 +23,7 @@ Issue : #1
 
 Spacing is flexible. `Issue: #1` and `Issue:#1` also work. Keep the reference on the first line with no heading or blank line above it. Use `Task 01` in the task field and `#1` in the report's `GitHub Issue` field.
 
-Set **Issue Type** to `Open for All` and **Implementation Repository** to `N/A`. Use `N/A` for run instructions, tests and retrieval metrics. Leave the shared guide unchanged.
+In the PR, add one thing you learned under **Learnings** and disclose any AI help under **AI Assistance Disclosure**. Write `None` if you used no AI tools. In your report, use `N/A` for the implementation repository, run instructions and retrieval metrics.
 
 ## Review
 

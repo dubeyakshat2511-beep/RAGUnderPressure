@@ -146,9 +146,8 @@ class GitHubApi:
             raise CheckUnavailable("Save the report as a UTF-8 Markdown file.") from error
 
 
-def metadata(markdown, fields, source, errors):
-    labels = {name.casefold(): name for name in fields}
-    found = {name: [] for name in fields}
+def visible_lines(markdown):
+    """Skip template hints and fenced examples when checking a submission."""
     fence = None
     for line in HTML_COMMENT.sub("", markdown).splitlines():
         marker = FENCE.fullmatch(line)
@@ -159,6 +158,13 @@ def metadata(markdown, fields, source, errors):
         if marker:
             fence = marker[1]
             continue
+        yield line
+
+
+def metadata(markdown, fields, source, errors):
+    labels = {name.casefold(): name for name in fields}
+    found = {name: [] for name in fields}
+    for line in visible_lines(markdown):
         entry = FIELD_LINE.fullmatch(line)
         if entry and (name := labels.get(entry[1].casefold())):
             found[name].append(entry[2].strip(" \t\x60*"))
@@ -171,7 +177,7 @@ def metadata(markdown, fields, source, errors):
         value = entries[0] if entries else ""
         placeholder = (
             not value
-            or PLACEHOLDER.fullmatch(value)
+            or PLACEHOLDER.fullmatch(value.removeprefix("[").removesuffix("]"))
             or (value.startswith("<") and not value.startswith("<https://"))
             or (name != "Implementation Repository" and NO_CODE.fullmatch(value))
         )
@@ -225,7 +231,7 @@ def check_issue(body, task, api, errors):
 def report_path(details, task, errors):
     roll = details.get("College Roll Number")
     if roll is not None and (not ROLL_NUMBER.fullmatch(roll) or roll.casefold() == "readme"):
-        errors.append("PR description: use your actual college roll number as a single filename without spaces or slashes.")
+        errors.append("Report path: use your actual college roll number as a single filename without spaces or slashes.")
         return None
     if not task or not roll:
         return None
@@ -235,11 +241,45 @@ def report_path(details, task, errors):
     return path
 
 
+def submission_details(body, changes, errors):
+    """Read the task and roll number from the report path for the short template."""
+    lines = list(visible_lines(body))
+    # PRs opened with the previous template still carry contributor details.
+    if any(
+        line.strip().casefold() == "## contributor details"
+        or ((field := FIELD_LINE.fullmatch(line)) and field[1].casefold() == "submitted report")
+        for line in lines
+    ):
+        return metadata(body, PR_FIELDS, "PR description", errors)
+
+    filled = set()
+    section = None
+    for line in lines:
+        line = line.strip()
+        if heading := re.fullmatch(r"#{1,6}[ \t]+(.+)", line):
+            section = heading[1].casefold()
+        elif line and section:
+            filled.add(section)
+    for heading in ("Learnings", "AI Assistance Disclosure"):
+        if heading.casefold() not in filled:
+            errors.append(f"PR description: fill in the '{heading}' section.")
+
+    reports = [name for name in changes if re.fullmatch(r"submissions/task-[0-9]{2}/[^/]+\.md", name)]
+    if len(reports) != 1:
+        errors.append("Add one Markdown report at submissions/task-XX/<college-roll-number>.md.")
+        return {}
+    path = PurePosixPath(reports[0])
+    return {
+        "Task Number": "Task " + path.parent.name.removeprefix("task-"),
+        "College Roll Number": path.name.removesuffix(".md"),
+    }
+
+
 def check_report(path, report, details, number, task, errors):
     fields = metadata(report, REPORT_FIELDS, "Report", errors)
     for field in ("College Roll Number", "Task Number"):
         if field in fields and fields[field] != details[field]:
-            errors.append(f"Report: '{field}' must match the PR description and {json.dumps(path)}.")
+            errors.append(f"Report: '{field}' must match {json.dumps(path)}.")
     issue = fields.get("GitHub Issue")
     if issue is not None and (
         not re.fullmatch(r"#[1-9][0-9]*", issue) or (number is not None and issue != f"#{number}")
@@ -279,16 +319,6 @@ def validate(api, pr_number, event_head=None):
         raise CheckUnavailable("A newer commit is on the PR. Check the run for that commit.")
     body = pr.get("body") or ""
 
-    details = metadata(body, PR_FIELDS, "PR description", errors)
-    task_field = details.get("Task Number")
-    parsed_task = TASK_NUMBER.fullmatch(task_field or "")
-    task = parsed_task[1] if parsed_task else None
-    if task_field is not None and task is None:
-        errors.append("PR description: set 'Task Number' to Task 01 through Task 15.")
-    number = check_issue(body, task, api, errors)
-    check_repository(details.get("Implementation Repository"), task, "PR description", errors)
-    path = report_path(details, task, errors)
-
     total = pr["changed_files"]
     if total > MAX_CHANGED_FILES:
         raise CheckUnavailable("GitHub limits file listings to 3,000 changes. Split the PR and retry.")
@@ -299,8 +329,18 @@ def validate(api, pr_number, event_head=None):
         raise CheckUnavailable("GitHub returned an incomplete file list. Check the latest PR run or rerun this check.")
     changes = {file["filename"]: file for file in files if file["status"] != "removed"}
 
-    if task == "01" and total > 1:
-        errors.append("Task 01: keep just your own Markdown report in the PR.")
+    details = submission_details(body, changes, errors)
+    task_field = details.get("Task Number")
+    parsed_task = TASK_NUMBER.fullmatch(task_field or "")
+    task = parsed_task[1] if parsed_task else None
+    if task_field is not None and task is None:
+        errors.append("Use Task 01 through Task 15 and the matching two-digit submission folder.")
+    number = check_issue(body, task, api, errors)
+    check_repository(details.get("Implementation Repository"), task, "PR description", errors)
+    path = report_path(details, task, errors)
+
+    if task in {"01", "02"} and (total > 1 or any(file["status"] == "renamed" for file in files)):
+        errors.append(f"Task {task}: keep just your own Markdown report in the PR.")
     if path and path not in changes:
         errors.append(f"Add or update {json.dumps(path)} in the PR. The submission folder's README is instructions.")
 
