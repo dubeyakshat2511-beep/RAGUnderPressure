@@ -79,6 +79,7 @@ id_ed25519
 /docs/roadmap.md
 /docs/issues/*
 !/docs/issues/task-01.md
+!/docs/issues/task-02.md
 /docs/templates/discord-announcement.md
 /.github/ISSUE_TEMPLATE/task.md
 

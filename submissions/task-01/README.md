@@ -61,7 +61,7 @@ None. (Or state the tools used and what they helped you do.)
 - The filename uses your **actual college roll number**, not your GitHub username.
 - Use the **actual GitHub issue number** for the issue and `Task 01` for the task number.
 - The report is your own writing; do not copy another contributor's report.
-- You have completed the [PR template](../../.github/PULL_REQUEST_TEMPLATE.md), selected `Open for All` as the issue type and used `N/A` for code and evaluation fields.
+- Your [PR description](../../.github/PULL_REQUEST_TEMPLATE.md) includes the issue number, one thing you learned and an AI assistance disclosure.
 - You have not added private contact details, API keys, or textbook PDFs.
 
 For questions or review feedback, use the relevant GitHub issue or project Discord channel.
